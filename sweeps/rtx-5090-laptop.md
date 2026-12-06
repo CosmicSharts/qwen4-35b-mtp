@@ -1,6 +1,6 @@
 # RTX 5090 laptop: sweeps and studies
 
-Deep dives for Qwen4-35B-A3B MTP on the RTX 5090 Laptop GPU (24 GB). The row and footnote live in the main [numbers table](../README.md#numbers).
+Deep dives for Qwen4-35B-A3B MTP on the RTX 5090 Laptop GPU (24 GB). The row and footnote live in the main [speed table](../README.md#speed-table).
 
 Setup for every section: my RTX 5090 laptop (llama.cpp sees 23,981 MiB), Linux/CUDA, llama.cpp b13005 (`0a069810e`), unsloth UD-IQ4_XS. The desktop runs on the integrated GPU, so the 5090 holds nothing else (16 MiB in use with the server stopped). Measured Dec 6 2026.
 

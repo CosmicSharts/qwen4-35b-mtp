@@ -2,7 +2,7 @@
 
 Two llama.cpp flags turn on the multi-token-prediction head that already ships inside unsloth's Qwen4-35B-A3B GGUF. One chat on my RTX 5090 laptop went from 134.0 to 212.7 tok/s (+59%) and on my RTX 3090 from 122.3 to 177.7 (+45%), and 262K deep in the window on a q4_0 cache the 3090 went from 38.0 to 76.2 tok/s (2.01x). All it takes is llama.cpp b12969 or newer.
 
-`serve.sh` starts it with the measured config and checks the engine, the model and the VRAM before and after the start. `probe.py` measures your card with MTP off and on.
+`serve.sh` starts it with the measured config and checks the engine, the model and the VRAM before and after the start, and `probe.py` measures your card with MTP off and on so you can add your row to the [speed table](#speed-table).
 
 ## The flags
 
@@ -11,6 +11,22 @@ Two llama.cpp flags turn on the multi-token-prediction head that already ships i
 ```
 
 MTP is off by default (`--spec-type none`), and n-max 2 beat the default of 3 on the sweep. Older recipes use `--draft-max`, which current llama.cpp rejects.
+
+## Speed table
+
+My two cards are the first rows, and every card is welcome next to them: NVIDIA, AMD, Apple Silicon, unified-memory boxes and multi-GPU rigs. Run the A/B from [Measure it yourself](#measure-it-yourself) and open a PR with your row and its footnote, [CONTRIBUTING.md](CONTRIBUTING.md) has the contract.
+
+Each row is a paired A/B on one machine with the GGUF and config unchanged and only the MTP flags changing. The test is the is_prime chat, greedy, 512 tokens out, read from the server's own timings, which is exactly what `probe.py` runs.
+
+| Card | Baseline tok/s | With MTP tok/s | n-max | Acceptance | Contributor |
+|---|---|---|---|---|---|
+| RTX 3090 24GB | 122.3 | 177.7 | 2 | 0.80 | [@sudoingX](https://x.com/sudoingX) |
+| RTX 5090 laptop 24GB | 134.0 | 212.7 | 2 | 0.82 | [@sudoingX](https://x.com/sudoingX) |
+
+\* RTX 3090: UD-IQ4_XS, 8K window, f16 cache, llama.cpp b12974 (72a780e), Linux/CUDA, 390 W limit, mean of 2 runs.
+\* RTX 5090 laptop: UD-IQ4_XS, 131,072 window, f16 cache, llama.cpp b13005 (0a069810e), Linux/CUDA, VRAM 22,578 MiB off / 23,876 MiB on, `probe.py` median of 3 runs after a warmup, both arms started by `serve.sh` (`--no-mtp` and the default).
+
+Deeper studies per card live in [sweeps/](sweeps/): [RTX 3090](sweeps/rtx-3090.md) · [RTX 5090 laptop](sweeps/rtx-5090-laptop.md).
 
 ## Run it
 
@@ -57,21 +73,9 @@ llama-server -m qwen4/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf \
 - **llama.cpp b12969 or newer** (the `model: qwen4` commit, Dec 3 2026). Older builds lack the qwen4 tokenizer and chat template.
 - **Why IQ4_XS:** the UD-Q4_K_XL weights are 24.72 GB, which leaves no room for context on 24 GB.
 
-## Numbers
+## Deeper in the window it pays more
 
-Paired A/B: both arms on one machine with the GGUF and config unchanged, only the MTP flags changing. The test is the is_prime chat, greedy, 512 tokens out, read from the server's own timings, which is exactly what `probe.py` runs.
-
-| Card | Baseline | With MTP | n-max | Acceptance | Contributor |
-|---|---|---|---|---|---|
-| RTX 3090 24GB | 122.3 | 177.7 | 2 | 0.80 | [@sudoingX](https://x.com/sudoingX) |
-| RTX 5090 laptop 24GB | 134.0 | 212.7 | 2 | 0.82 | [@sudoingX](https://x.com/sudoingX) |
-
-\* RTX 3090: UD-IQ4_XS, 8K window, f16 cache, llama.cpp b12974 (72a780e), Linux/CUDA, 390 W limit, mean of 2 runs.
-\* RTX 5090 laptop: UD-IQ4_XS, 131,072 window, f16 cache, llama.cpp b13005 (0a069810e), Linux/CUDA, VRAM 22,578 MiB off / 23,876 MiB on, `probe.py` median of 3 runs after a warmup, both arms started by `serve.sh` (`--no-mtp` and the default).
-
-n-max sweep on the 3090, built-in head: n1 160.6, **n2 177.7**, n3 172.0, n4 165.3 tok/s (means of 2 runs).
-
-**Deeper in the window it pays more.** RTX 3090, real source code as the prompt, 256 tokens out:
+RTX 3090, real source code as the prompt, 256 tokens out:
 
 | depth | f16 cache | f16 + MTP | q4_0 cache | q4_0 + MTP |
 |---|---|---|---|---|
@@ -81,6 +85,8 @@ n-max sweep on the 3090, built-in head: n1 160.6, **n2 177.7**, n3 172.0, n4 165
 | 262,144 | | | 38.0 | **76.2** |
 
 On f16 the gain holds near 1.4x all the way down. On a quantized cache it grows with depth (1.21x at 1K, 1.88x at 130K, 2.01x at 262K): without MTP, llama.cpp b12974 decodes a q8_0 / q4_0 cache with a kernel that reads every cached token, where f16 gets the sparse path that reads only the ~2,048 selected keys, and MTP's 3-token verify batches take a different kernel that recovers most of that loss.
+
+n-max sweep on the 3090, built-in head: n1 160.6, **n2 177.7**, n3 172.0, n4 165.3 tok/s (means of 2 runs).
 
 ## Pick your window
 
@@ -162,7 +168,7 @@ Qwen trained a multi-token-prediction (nextn) layer into Qwen4-35B-A3B, and unsl
 
 ## Measure it yourself
 
-`probe.py` sends the request behind the numbers table and reads the server's timings: decode tok/s and, with MTP on, how many drafted tokens were accepted.
+`probe.py` sends the request behind the speed table and reads the server's timings: decode tok/s and, with MTP on, how many drafted tokens were accepted.
 
 ```bash
 ./serve.sh --no-mtp      # terminal 1: the baseline
@@ -172,11 +178,7 @@ python3 probe.py         # terminal 2
 python3 probe.py         # terminal 2
 ```
 
-Keep the card and the window fixed between the two runs, that pairing is the whole method.
-
-## Community numbers
-
-Ran the A/B on your card? Open a PR with a row in the [numbers table](#numbers) and its footnote, see [CONTRIBUTING.md](CONTRIBUTING.md). Deeper sweeps go in [sweeps/](sweeps/): [RTX 3090](sweeps/rtx-3090.md) · [RTX 5090 laptop](sweeps/rtx-5090-laptop.md).
+Keep the card and the window fixed between the two runs, that pairing is the whole method. Then open a PR with your row for the [speed table](#speed-table).
 
 ## How it compares on my RTX 3090 (all three on llama.cpp b12974, Dec 4)
 
