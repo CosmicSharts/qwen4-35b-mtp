@@ -19,7 +19,7 @@ set -u -o pipefail
 
 die() { printf 'serve.sh: %s\n' "$*" >&2; exit 1; }
 say() { printf '%s\n' "$*"; }
-num() { printf '%s' "$1" | sed ':a;s/\B[0-9]\{3\}\>/,&/;ta'; }
+num() { local n=$1 out=''; while [ ${#n} -gt 3 ]; do out=",${n:${#n}-3}$out"; n=${n:0:${#n}-3}; done; printf '%s' "$n$out"; }
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 PRESET=fast MTP=1 NMAX=2 CTX='' KV='' HOST=127.0.0.1 PORT=8080
@@ -92,8 +92,11 @@ mkdir -p "$LOGDIR" || die "can't write logs to $LOGDIR"
 SPEC=()
 [ "$MTP" = 1 ] && SPEC=(--spec-type draft-mtp --spec-draft-n-max "$NMAX")
 case $HOST in 0.0.0.0|127.0.0.1|localhost|::) URL=http://127.0.0.1:$PORT ;; *) URL=http://$HOST:$PORT ;; esac
-PID='' LOG=''
-cleanup() { if [ -n "$PID" ]; then kill "$PID" 2>/dev/null; wait "$PID" 2>/dev/null; PID=''; fi; }
+PID='' LOG='' TAILPID=''
+cleanup() {
+  if [ -n "$TAILPID" ]; then kill "$TAILPID" 2>/dev/null; TAILPID=''; fi
+  if [ -n "$PID" ]; then kill "$PID" 2>/dev/null; wait "$PID" 2>/dev/null; PID=''; fi
+}
 trap 'cleanup; exit 130' INT TERM
 trap cleanup EXIT
 
@@ -142,7 +145,11 @@ for step in 0 1 2 3 4 5 6 7 8; do
     say "  log: $LOG"
     say "  Ctrl+C stops it"
     say ""
-    tail -n 0 -f --pid="$PID" "$LOG"
+    tail -n 0 -f "$LOG" &
+    TAILPID=$!
+    wait "$PID"
+    PID=''
+    say "llama-server exited, see $LOG"
     exit 0
   fi
   [ "$step" = 8 ] && die "still out of GPU memory at $(num "$CTX"): free some VRAM (see nvidia-smi) or pick a smaller --ctx"
