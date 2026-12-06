@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # serve.sh: Qwen4-35B-A3B on a 24 GB card with llama.cpp and MTP on, checked before and after it starts.
 #
-#   ./serve.sh               fast: 131,072 window, f16 cache, MTP on (recipe 1)
+#   ./serve.sh               fast: 131,072 window, f16 cache, MTP on (the default)
 #   ./serve.sh long          278,528 window, q4_0 cache, MTP on
 #   ./serve.sh max           462,848 window, q4_0 cache, MTP off (it doesn't fit there)
 #   ./serve.sh 1m            1,048,576 window, q4_0 cache, 16 expert layers in system RAM, MTP off
